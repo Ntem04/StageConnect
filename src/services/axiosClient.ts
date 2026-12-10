@@ -147,8 +147,15 @@ export function triggerSafeBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 }
 
+export const API_BASE_URL = resolveApiBaseUrl();
+
+/** Départ de la connexion Google : navigation complète (pas un appel XHR), le navigateur part chez Google. */
+export function googleStartUrl(): string {
+  return `${API_BASE_URL}/auth/google/start`;
+}
+
 export const axiosClient = axios.create({
-  baseURL: resolveApiBaseUrl(),
+  baseURL: API_BASE_URL,
   timeout: 15000,
   // Envoie le cookie de session à l'API (CORS limité aux origines listées côté serveur)
   withCredentials: true,

@@ -1,4 +1,4 @@
-﻿import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { FaFileLines, FaFilePdf } from 'react-icons/fa6';
 import { FiDownload, FiExternalLink, FiFileText, FiUpload } from 'react-icons/fi';
 import { ActionButton } from '../../components/ui/ActionButton';
@@ -102,7 +102,7 @@ export function PortfolioDocumentsCard({
       {uploadError && (
         <div
           role="alert"
-          className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+          className="mt-3 rounded-lg border border-red-400 bg-white px-3 py-2 text-xs font-medium text-red-600 dark:border-red-700 dark:bg-neutral-950 dark:text-red-400"
         >
           {uploadError}
         </div>

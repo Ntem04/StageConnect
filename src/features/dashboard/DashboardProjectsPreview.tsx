@@ -26,7 +26,7 @@ export function DashboardProjectsPreview({ projects }: DashboardProjectsPreviewP
           </h2>
           <Link
             to="/portfolio?new=1"
-            className="inline-flex shrink-0 items-center gap-3 rounded-lg bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+            className="btn-hover-left inline-flex shrink-0 items-center gap-3 rounded-lg bg-neutral-900 px-3.5 py-2.5 text-xs font-semibold text-white transition dark:bg-white dark:text-black"
           >
             <span>Ajouter un projet</span>
             <FiPlus className="h-3.5 w-3.5" />

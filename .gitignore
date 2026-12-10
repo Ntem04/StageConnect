@@ -30,3 +30,4 @@ dist-demo
 .env.*.local
 backend/.venv
 **/__pycache__/
+dist-local

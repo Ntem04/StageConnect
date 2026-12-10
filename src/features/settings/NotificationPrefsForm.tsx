@@ -107,7 +107,7 @@ export function NotificationPrefsForm({ preferences, onSave }: NotificationPrefs
             </p>
           )}
           {result === 'failed' && (
-            <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">
+            <p role="alert" className="mt-2 text-xs font-medium text-red-600 dark:text-red-400">
               Les préférences n’ont pas pu être enregistrées. Réessayez.
             </p>
           )}

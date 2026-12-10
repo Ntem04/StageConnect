@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { MdEmail, MdLock, MdVisibility, MdVisibilityOff } from 'react-icons/md';
 import { ActionButton } from '../../components/ui/ActionButton';
 import { loginSchema } from '../../middleware/authMiddleware';
+import { googleStartUrl } from '../../services/axiosClient';
 import type { LoginCredentials } from '../../types/student';
 
 interface LoginFormProps {
@@ -51,7 +52,7 @@ export function LoginForm({ onSubmit, loading = false, error = null }: LoginForm
       {displayError && (
         <p
           role="alert"
-          className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+          className="mb-4 rounded-lg border border-red-400 bg-white px-3.5 py-2.5 text-xs font-medium text-red-600 dark:border-red-700 dark:bg-neutral-950 dark:text-red-400"
         >
           {displayError}
         </p>
@@ -121,7 +122,7 @@ export function LoginForm({ onSubmit, loading = false, error = null }: LoginForm
       <ActionButton
         type="submit"
         loading={loading}
-        className="mt-5 w-full py-3.5! font-bold! lg:mt-[calc(26*var(--u))] lg:h-[calc(57*var(--u))] lg:py-0! lg:text-[calc(20*var(--u))]!"
+        className="mt-5 w-full border-orange-500! bg-orange-500! py-3.5! font-bold! text-white! dark:border-orange-500! dark:bg-orange-500! dark:text-white! lg:mt-[calc(26*var(--u))] lg:h-[calc(57*var(--u))] lg:py-0! lg:text-[calc(20*var(--u))]!"
         size="lg"
       >
         <span className="inline-flex items-center gap-3">
@@ -138,7 +139,7 @@ export function LoginForm({ onSubmit, loading = false, error = null }: LoginForm
 
       <button
         type="button"
-        onClick={() => setNotice('La connexion avec Google n’est pas encore disponible.')}
+        onClick={() => window.location.assign(googleStartUrl())}
         className="mt-4 flex w-full cursor-pointer items-center justify-center gap-3.5 rounded-lg border border-neutral-300 py-3.5 text-sm font-medium text-neutral-900 hover:bg-white lg:mt-[calc(16*var(--u))] lg:h-[calc(57*var(--u))] lg:gap-[calc(17*var(--u))] lg:py-0 lg:text-[calc(18*var(--u))] dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-900"
       >
         <FcGoogle className="h-5.5 w-5.5 lg:h-[calc(27*var(--u))] lg:w-[calc(27*var(--u))]" />

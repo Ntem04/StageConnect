@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FiSearch, FiStar } from 'react-icons/fi';
 import { IoStatsChartOutline } from 'react-icons/io5';
 import { MdSchool } from 'react-icons/md';
@@ -19,11 +19,24 @@ const FEATURES = [
   { icon: FiStar, lines: ['Valorisez votre', 'profil professionnel'], width: 'lg:pl-[calc(39*var(--u))]' },
 ];
 
+// Le serveur renvoie ici avec ?error=… quand la connexion Google n'aboutit pas (Map : aucune clé héritée)
+const GOOGLE_ERRORS = new Map([
+  ['google_failed', 'La connexion avec Google a échoué. Réessayez ou utilisez votre mot de passe.'],
+  ['google_denied', 'Connexion Google annulée.'],
+  ['google_unavailable', 'La connexion avec Google n’est pas encore disponible.'],
+]);
+
 export function LoginPage() {
   const { login, isLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    GOOGLE_ERRORS.get(new URLSearchParams(window.location.search).get('error') ?? '') ?? null,
+  );
+
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+  }, []);
 
   const handleLogin = async (credentials: LoginCredentials, remember: boolean) => {
     setError(null);

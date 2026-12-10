@@ -142,6 +142,84 @@
   ::-webkit-scrollbar-corner {
     background: transparent;
   }
+
+  /* Animation hover bouton partant de la gauche */
+  .btn-hover-left {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .btn-hover-left::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: currentColor;
+    opacity: 0.12;
+    transform: translateX(-101%);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+
+  .btn-hover-left:hover::before {
+    transform: translateX(0);
+  }
+}
+
+/* Apparition en douceur : chaque carte et chaque page se fondent à l'écran au lieu de surgir.
+   Une animation CSS se joue à l'insertion de l'élément : elle couvre donc aussi le passage
+   squelette → contenu réel, sans modifier chaque composant. `backwards` = aucun effet une fois finie
+   (pas de couche d'empilement persistante). Courbe douce, durée courte : fluide sans ralentir. */
+@keyframes sc-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sc-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.page-enter {
+  animation: sc-fade-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+main .rounded-xl.border,
+main .rounded-2xl.border {
+  animation: sc-fade 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Survols et focus : transitions douces par défaut. Dans @layer base, donc toute classe
+   `transition-*` posée sur un composant garde la priorité. */
+@layer base {
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition-property: color, background-color, border-color, box-shadow, opacity;
+    transition-duration: 0.18s;
+    transition-timing-function: ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  main .rounded-xl.border,
+  main .rounded-2xl.border {
+    animation: none;
+  }
 }
 
 /* Hors @layer pour primer sur les classes de taille : sous 16px, iOS zoome à la saisie */

@@ -47,7 +47,7 @@ def register_security_hooks(app: Flask) -> None:
         response.headers["Cross-Origin-Resource-Policy"] = "same-site"
         # API JSON : aucune ressource à charger, aucune intégration possible
         response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
         if not app.debug:
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains; preload"

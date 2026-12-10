@@ -70,14 +70,17 @@ export function AccountInfoForm({ student, onSave }: AccountInfoFormProps) {
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+          className="rounded-lg border border-red-400 bg-white px-3.5 py-2 text-xs font-medium text-red-600 dark:border-red-700 dark:bg-neutral-950 dark:text-red-400"
         >
           {errorMessage}
         </div>
       )}
 
       {savedMessage && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+        <div
+          role="status"
+          className="rounded-lg border border-emerald-400 bg-white px-3.5 py-2 text-xs font-medium text-emerald-600 dark:border-emerald-700 dark:bg-neutral-950 dark:text-emerald-400"
+        >
           {savedMessage}
         </div>
       )}

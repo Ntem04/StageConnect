@@ -15,6 +15,7 @@ import {
 } from 'react-icons/md';
 import { ActionButton } from '../../components/ui/ActionButton';
 import { registerSchema } from '../../middleware/authMiddleware';
+import { googleStartUrl } from '../../services/axiosClient';
 import type { RegisterPayload } from '../../types/student';
 
 interface RegisterFormProps {
@@ -24,8 +25,8 @@ interface RegisterFormProps {
 }
 
 // En attendant les listes fournies par la base
-const LEVELS = ['BTS 1', 'BTS 2', 'Licence 1', 'Licence 2', 'Licence 3', 'Master 1', 'Master 2', 'Doctorat'];
-const SCHOOLS = [
+export const LEVELS = ['BTS 1', 'BTS 2', 'Licence 1', 'Licence 2', 'Licence 3', 'Master 1', 'Master 2', 'Doctorat'];
+export const SCHOOLS = [
   'ENSPD',
   'ENSPY',
   'IUT de Douala',
@@ -181,7 +182,7 @@ export function RegisterForm({ onSubmit, loading = false, error = null }: Regist
   let message: ReactNode = null;
   if (displayError) {
     message = (
-      <p role="alert" className="w-full text-center font-medium text-rose-600 dark:text-rose-400">
+      <p role="alert" className="w-full text-center font-medium text-red-600 dark:text-red-400">
         {displayError}
       </p>
     );
@@ -299,7 +300,7 @@ export function RegisterForm({ onSubmit, loading = false, error = null }: Regist
 
       <button
         type="button"
-        onClick={() => setNotice('L’inscription avec Google n’est pas encore disponible.')}
+        onClick={() => window.location.assign(googleStartUrl())}
         className="mt-3 flex h-11 w-full cursor-pointer items-center justify-center gap-3 rounded-lg border border-neutral-200 text-sm font-medium text-neutral-900 hover:bg-white lg:mt-[calc(7*var(--u))] lg:h-[calc(43*var(--u))] lg:text-[max(12px,calc(17*var(--u)))] dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-900"
       >
         <FcGoogle className="h-5 w-5 lg:h-[calc(25*var(--u))] lg:w-[calc(25*var(--u))]" />

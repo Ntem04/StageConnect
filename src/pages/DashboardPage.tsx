@@ -1,4 +1,5 @@
 import { CardSkeleton } from '../components/ui/Skeleton';
+import { ScrollReveal } from '../components/ui/ScrollReveal';
 import { AppliedInternshipsCard } from '../features/dashboard/AppliedInternshipsCard';
 import { DashboardApplicationsBox } from '../features/dashboard/DashboardApplicationsBox';
 import { DashboardProjectsPreview } from '../features/dashboard/DashboardProjectsPreview';
@@ -56,46 +57,50 @@ export function DashboardPage() {
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.55fr)]">
-        {isProfileLoading ? (
-          <>
-            <CardSkeleton lines={6} />
-            <CardSkeleton lines={6} />
-          </>
-        ) : (
-          <StudentSummaryCard student={student} />
-        )}
-        <div className="grid min-w-0 @2xl:col-span-2 @5xl:col-span-1">
-          {projectsLoading ? (
-            <CardSkeleton lines={9} />
+      <ScrollReveal delayMs={40}>
+        <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.55fr)]">
+          {isProfileLoading ? (
+            <>
+              <CardSkeleton lines={6} />
+              <CardSkeleton lines={6} />
+            </>
           ) : (
-            <DashboardProjectsPreview projects={projects} />
+            <StudentSummaryCard student={student} />
           )}
+          <div className="grid min-w-0 @2xl:col-span-2 @5xl:col-span-1">
+            {projectsLoading ? (
+              <CardSkeleton lines={9} />
+            ) : (
+              <DashboardProjectsPreview projects={projects} />
+            )}
+          </div>
         </div>
-      </div>
+      </ScrollReveal>
 
-      <div className="grid grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
-        <div className="min-w-0 space-y-4">
-          {applicationsLoading ? (
-            <CardSkeleton lines={4} />
-          ) : (
-            <AppliedInternshipsCard applications={applications} />
-          )}
-          <StageRequestPromo />
+      <ScrollReveal delayMs={100}>
+        <div className="grid grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
+          <div className="min-w-0 space-y-4">
+            {applicationsLoading ? (
+              <CardSkeleton lines={4} />
+            ) : (
+              <AppliedInternshipsCard applications={applications} />
+            )}
+            <StageRequestPromo />
+          </div>
+          <div className="min-w-0 space-y-4">
+            {applicationsLoading ? (
+              <CardSkeleton lines={3} />
+            ) : (
+              <DashboardApplicationsBox stats={getApplicationStats(applications)} />
+            )}
+            {notificationsLoading ? (
+              <CardSkeleton lines={3} />
+            ) : (
+              <RecentNotificationsCard notifications={notifications} />
+            )}
+          </div>
         </div>
-        <div className="min-w-0 space-y-4">
-          {applicationsLoading ? (
-            <CardSkeleton lines={3} />
-          ) : (
-            <DashboardApplicationsBox stats={getApplicationStats(applications)} />
-          )}
-          {notificationsLoading ? (
-            <CardSkeleton lines={3} />
-          ) : (
-            <RecentNotificationsCard notifications={notifications} />
-          )}
-        </div>
-      </div>
+      </ScrollReveal>
     </div>
   );
 }

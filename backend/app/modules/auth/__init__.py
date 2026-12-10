@@ -50,7 +50,7 @@ INVALID_LINK_MESSAGE = "Lien invalide ou expiré. Demandez un nouveau lien."
 
 # Verrouillage du compte, enregistré en base : il survit aux redémarrages et vaut pour tous les
 # serveurs, contrairement au compteur en mémoire. Seuil volontairement plus haut que celui-ci.
-ACCOUNT_LOCK_AFTER = 10
+ACCOUNT_LOCK_AFTER = 5
 ACCOUNT_LOCK_DURATION = timedelta(minutes=15)
 
 LOGIN_FAILED_MESSAGE = "Identifiants invalides ou compte temporairement verrouillé."
@@ -403,3 +403,7 @@ def send_verification():
     student = prisma.student.find_unique(where={"userId": user.id})
     _send_verification_email(user.id, user.email, student.firstName if student else "")
     return jsonify({"message": "E-mail de confirmation envoyé."}), 202
+
+
+# Connexion avec Google : routes /google/* sur le même blueprint (importé en dernier, il utilise les aides ci-dessus)
+from . import google  # noqa: E402,F401

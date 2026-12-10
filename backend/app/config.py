@@ -59,6 +59,23 @@ def _load_frontend_url(env: str) -> str:
     return url
 
 
+def _load_api_public_url(env: str) -> str:
+    """Adresse publique de l'API : base de l'adresse de retour que Google rappelle après la connexion."""
+    default = f"http://localhost:{os.getenv('PORT', '5000')}" if env == "development" else ""
+    url = os.getenv("API_PUBLIC_URL", default).strip().rstrip("/")
+    if env != "development" and not url.startswith("https://"):
+        raise ConfigError("API_PUBLIC_URL doit être une adresse https:// hors développement (retour de Google).")
+    return url
+
+
+def _load_google_enabled() -> bool:
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    if bool(client_id) != bool(client_secret):
+        raise ConfigError("GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET vont ensemble : il en manque un.")
+    return bool(client_id and client_secret)
+
+
 def _load_mail_mode(env: str) -> str:
     mode = os.getenv("MAIL_MODE", "console" if env == "development" else "brevo").strip().lower()
     if mode not in ("console", "brevo"):
@@ -109,6 +126,13 @@ class Config:
     # Version des textes juridiques acceptés à l'inscription (preuve de consentement RGPD)
     CONSENT_VERSION: str = os.getenv("CONSENT_VERSION", "2026-12")
 
+    # Connexion Google (OAuth 2.0 / OpenID Connect, flux « code » côté serveur). Le secret client n'existe
+    # que dans backend/.env : jamais dans le frontend, dans une adresse ou dans git.
+    GOOGLE_ENABLED: bool = _load_google_enabled()
+    GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    GOOGLE_CLIENT_SECRET: str = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    API_PUBLIC_URL: str = _load_api_public_url(ENV)
+
     # Messagerie (Brevo). La clé d'API n'existe que dans backend/.env : jamais dans le frontend ni dans git.
     MAIL_MODE: str = _load_mail_mode(ENV)
     BREVO_API_KEY: str = os.getenv("BREVO_API_KEY", "").strip()
@@ -128,3 +152,8 @@ class Config:
     TRUSTED_PROXY_COUNT: int = int(os.getenv("TRUSTED_PROXY_COUNT", "0"))
 
     MAX_CONTENT_LENGTH: int = 5 * 1024 * 1024  # 5 Mo max par requête/upload (CWE-400)
+
+    # Dossier des fichiers envoyés (photos…) : hors de la racine web, jamais servi tel quel
+    UPLOAD_DIR: str = os.getenv("UPLOAD_DIR", "").strip() or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"
+    )

@@ -7,6 +7,10 @@ Jamais de `model_dump()` brut : il exposerait des identifiants internes et des c
 from datetime import datetime, timezone
 from typing import Any
 
+from flask import current_app
+
+from .uploads import is_valid_avatar_key
+
 TYPE_LABELS = {"ACADEMIC": "Académique", "PROFESSIONAL": "Professionnel", "VACATION": "Vacances"}
 STATUS_LABELS = {
     "PENDING": "En attente",
@@ -79,8 +83,10 @@ def serialize_student(user: Any, student: Any, *, skills: list[str] | None = Non
         "documents": [],
         "hasCv": bool(student.cvUrl),
     }
-    if student.avatarUrl:
-        profile["avatarUrl"] = student.avatarUrl
+    avatar_key = student.avatarUrl
+    if avatar_key and is_valid_avatar_key(avatar_key):
+        base = current_app.config.get("API_PUBLIC_URL", "")
+        profile["avatarUrl"] = f"{base}/api/students/avatar/{avatar_key}"
     return profile
 
 

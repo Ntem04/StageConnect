@@ -55,6 +55,23 @@ export const authApi = {
     await axiosClient.post('/auth/send-verification');
   },
 
+  /** Identité Google en attente de finalisation (cookie posé au retour de Google). */
+  async getGooglePending(): Promise<{ email: string; firstName: string; lastName: string }> {
+    const { data } = await axiosClient.get<{ email: string; firstName: string; lastName: string }>('/auth/google/pending');
+    return data;
+  },
+
+  async completeGoogleSignup(payload: {
+    firstName: string;
+    lastName: string;
+    matricule: string;
+    phone: string;
+    level: string;
+    acceptedTerms: boolean;
+  }): Promise<void> {
+    await axiosClient.post('/auth/google/complete', payload);
+  },
+
   async logout(): Promise<void> {
     await axiosClient.post('/auth/logout');
   },

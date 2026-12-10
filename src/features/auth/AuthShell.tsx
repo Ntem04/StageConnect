@@ -63,12 +63,6 @@ export function AuthShell({ variant, children }: { variant: AuthVariant; childre
     <div className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-neutral-900 lg:block lg:h-dvh lg:min-h-[calc(941*var(--u))] lg:[--u:max(0.58px,min(0.0598vw,0.10627dvh))]">
       {/* Photo et habillage */}
       {!imageLoaded && <div className="absolute inset-0 -z-20 animate-pulse bg-neutral-800" />}
-      {/* Écran plus large que la photo : elle reste entière et ce fond flou comble la droite */}
-      <div
-        aria-hidden="true"
-        style={{ backgroundImage: `url(${heroSmall})` }}
-        className="absolute -inset-8 -z-10 hidden bg-cover bg-center blur-2xl brightness-75 lg:[@media(min-aspect-ratio:9/5)]:block"
-      />
       <img
         width={1672}
         height={941}
@@ -79,7 +73,7 @@ export function AuthShell({ variant, children }: { variant: AuthVariant; childre
         fetchPriority="high"
         decoding="async"
         onLoad={() => setImageLoaded(true)}
-        className={`absolute inset-0 -z-10 h-full w-full object-cover object-[32%_top] brightness-90 saturate-[0.8] transition-opacity duration-300 lg:[@media(min-aspect-ratio:9/5)]:w-auto lg:[@media(min-aspect-ratio:9/5)]:max-w-none lg:[@media(min-aspect-ratio:9/5)]:mask-[linear-gradient(to_right,black_85%,transparent)] ${
+        className={`absolute inset-0 -z-10 h-full w-full object-cover object-[32%_top] brightness-90 saturate-[0.8] transition-opacity duration-300 ${
           imageLoaded ? 'opacity-100' : 'opacity-0'
         }`}
       />

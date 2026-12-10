@@ -1,4 +1,4 @@
-﻿import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { FaCircleCheck, FaLock, FaShieldHalved } from 'react-icons/fa6';
 import { FiEye, FiEyeOff, FiLock, FiRefreshCw } from 'react-icons/fi';
 import { ActionButton } from '../../components/ui/ActionButton';
@@ -111,7 +111,7 @@ export function ChangePasswordForm({ onChangePassword }: ChangePasswordFormProps
           {error && (
             <p
               role="alert"
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+              className="rounded-lg border border-red-400 bg-white px-3.5 py-2 text-xs font-medium text-red-600 dark:border-red-700 dark:bg-neutral-950 dark:text-red-400"
             >
               {error}
             </p>
@@ -119,7 +119,7 @@ export function ChangePasswordForm({ onChangePassword }: ChangePasswordFormProps
           {success && (
             <p
               role="status"
-              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+              className="rounded-lg border border-emerald-400 bg-white px-3.5 py-2 text-xs font-medium text-emerald-600 dark:border-emerald-700 dark:bg-neutral-950 dark:text-emerald-400"
             >
               {success}
             </p>

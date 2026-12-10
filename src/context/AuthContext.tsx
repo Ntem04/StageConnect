@@ -86,6 +86,8 @@ export interface AuthContextValue {
   login: (credentials: LoginCredentials, remember?: boolean) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
   logout: () => Promise<void>;
+  /** Récupère la session ouverte par le serveur (retour de Google). Vrai si elle existe. */
+  adoptSession: () => Promise<boolean>;
   refreshProfile: () => Promise<void>;
   updateLocalProfile: (patch: Partial<StudentProfile>) => void;
 }
@@ -235,6 +237,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const adoptSession = useCallback(async () => {
+    setSessionHint(false); // session de navigateur : le cookie du serveur s'arrête à la fermeture
+    try {
+      const session = await authApi.getSession();
+      setCsrfToken(session.csrfToken);
+      setStudent(session.student);
+      return true;
+    } catch {
+      clearSession();
+      return false;
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -271,10 +286,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      adoptSession,
       refreshProfile,
       updateLocalProfile,
     }),
-    [student, isAuthenticated, isLoading, isProfileLoading, login, register, logout, refreshProfile, updateLocalProfile],
+    [student, isAuthenticated, isLoading, isProfileLoading, login, register, logout, adoptSession, refreshProfile, updateLocalProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -25,10 +25,10 @@ export function ErrorBanner({ message, onClose }: ErrorBannerProps) {
   return (
     <div
       role="alert"
-      className="fixed inset-x-4 top-4 z-100 mx-auto flex max-w-md items-start gap-3 rounded-xl border border-rose-200 bg-white p-3.5 shadow-lg dark:border-rose-900 dark:bg-neutral-950"
+      className="fixed inset-x-4 top-4 z-100 mx-auto flex max-w-md items-start gap-3 rounded-xl border border-red-400 bg-white p-3.5 shadow-lg dark:border-red-700 dark:bg-neutral-950"
     >
-      <FiAlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
-      <p className="flex-1 text-sm font-medium text-neutral-900 dark:text-white">{message}</p>
+      <FiAlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+      <p className="flex-1 text-sm font-medium text-red-600 dark:text-red-400">{message}</p>
       <button
         type="button"
         onClick={onClose}

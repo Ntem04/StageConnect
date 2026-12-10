@@ -78,8 +78,8 @@ export function RegisterPage() {
 
       <section className="w-full max-w-md rounded-2xl bg-[#f9f9fb] p-5 shadow-2xl sm:max-w-xl sm:p-8 lg:absolute lg:top-[calc(50%-389.5*var(--u))] lg:left-[min(calc(965*var(--u)),calc(100%-680*var(--u)))] lg:w-[calc(596*var(--u))] lg:max-h-[calc(50%+383*var(--u))] lg:max-w-none lg:overflow-y-auto lg:rounded-[calc(18*var(--u))] lg:px-[calc(37*var(--u))] lg:pt-[calc(18*var(--u))] lg:pb-[calc(16*var(--u))] dark:border dark:border-neutral-800 dark:bg-neutral-950">
         <div className="text-center">
-          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-orange-100 lg:h-[calc(74*var(--u))] lg:w-[calc(74*var(--u))] dark:bg-orange-950">
-            <MdSchool className="h-9 w-9 text-neutral-900 lg:h-[calc(44*var(--u))] lg:w-[calc(44*var(--u))] dark:text-orange-200" />
+          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-neutral-200/80 lg:h-[calc(74*var(--u))] lg:w-[calc(74*var(--u))] dark:bg-neutral-800">
+            <MdSchool className="h-9 w-9 text-neutral-900 lg:h-[calc(44*var(--u))] lg:w-[calc(44*var(--u))] dark:text-white" />
           </span>
           <h2 className="mt-2 text-2xl font-extrabold text-neutral-900 lg:mt-[calc(4*var(--u))] lg:text-[calc(34*var(--u))] lg:leading-[calc(40*var(--u))] dark:text-white">
             Créer votre compte

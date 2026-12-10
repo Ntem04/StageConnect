@@ -24,6 +24,10 @@ def create_app(config_class: type[Config] = Config) -> Flask:
         level=logging.DEBUG if app.debug else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s : %(message)s",
     )
+    # Ces bibliothèques écrivent en mode DEBUG le contenu complet des réponses de la base
+    # (adresses, hachés de mots de passe…) et les en-têtes HTTP : jamais dans les journaux (CWE-532)
+    for noisy in ("prisma", "httpx", "httpcore", "hpack", "asyncio"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     # Derrière Nginx : lit la vraie adresse du client, sans faire confiance à un en-tête forgeable
     proxies = app.config["TRUSTED_PROXY_COUNT"]

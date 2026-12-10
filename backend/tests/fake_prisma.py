@@ -103,7 +103,7 @@ class FakePrisma:
             self,
             {"status": "ACTIVE", "tokenVersion": 0, "role": "STUDENT", "passwordHash": None,
              "failedLoginCount": 0, "lockedUntil": None, "lastLoginAt": None, "passwordChangedAt": None,
-             "emailVerifiedAt": None},
+             "emailVerifiedAt": None, "googleId": None},
         )
         self.onetimetoken = Table(self, {"usedAt": None, "createdAt": now})
         self.auditlog = Table(self, {"createdAt": now, "entityType": None, "entityId": None, "ipHash": None})

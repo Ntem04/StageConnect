@@ -37,6 +37,12 @@ const ResetPasswordPage = lazy(() =>
 const VerifyEmailPage = lazy(() =>
   import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })),
 );
+const GoogleDonePage = lazy(() =>
+  import('./pages/GoogleDonePage').then((m) => ({ default: m.GoogleDonePage })),
+);
+const GoogleCompletePage = lazy(() =>
+  import('./pages/GoogleCompletePage').then((m) => ({ default: m.GoogleCompletePage })),
+);
 const DashboardPage = lazy(() => PAGES.dashboard().then((m) => ({ default: m.DashboardPage })));
 const InternshipsPage = lazy(() => PAGES.internships().then((m) => ({ default: m.InternshipsPage })));
 const ApplicationsPage = lazy(() => PAGES.applications().then((m) => ({ default: m.ApplicationsPage })));
@@ -81,6 +87,7 @@ function PublicOnlyRoute({ children }: { children: ReactNode }) {
 
 function StudentLayout() {
   const { unreadCount } = useNotifications();
+  const location = useLocation();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
@@ -130,7 +137,10 @@ function StudentLayout() {
           <div className="@container mx-auto max-w-7xl">
             <EmailVerificationBanner />
             <Suspense fallback={<PageSkeleton />}>
-              <Outlet />
+              {/* key = page : la transition se rejoue à chaque changement de page */}
+              <div key={location.pathname} className="page-enter">
+                <Outlet />
+              </div>
             </Suspense>
           </div>
         </main>
@@ -172,6 +182,8 @@ function App() {
           {/* Ouverts même connecté : le lien reçu par e-mail doit toujours fonctionner */}
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/auth/google/done" element={<GoogleDonePage />} />
+          <Route path="/auth/google/complete" element={<GoogleCompletePage />} />
 
           <Route element={<StudentShell />}>
             <Route path="/" element={<DashboardPage />} />

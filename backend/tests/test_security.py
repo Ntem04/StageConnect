@@ -21,6 +21,9 @@ os.environ["MAIL_MODE"] = "console"
 os.environ["BREVO_API_KEY"] = "cle-factice-pour-les-tests"
 os.environ["MAIL_FROM_EMAIL"] = "no-reply@exemple.test"
 os.environ["FRONTEND_URL"] = "https://app.exemple.test"
+os.environ["GOOGLE_CLIENT_ID"] = ""  # jamais les vraies valeurs du .env pendant les tests
+os.environ["GOOGLE_CLIENT_SECRET"] = ""
+os.environ["API_PUBLIC_URL"] = "http://localhost:5000"
 
 from fake_prisma import FakePrisma  # noqa: E402
 
@@ -134,8 +137,11 @@ class ConfigTests(unittest.TestCase):
     def load(self, **env):
         spec = importlib.util.spec_from_file_location("cfg_under_test", BACKEND / "app" / "config.py")
         module = importlib.util.module_from_spec(spec)
-        keys = ("FLASK_ENV", "JWT_SECRET", "CORS_ORIGINS", "COOKIE_SAMESITE")
-        saved = {k: os.environ.get(k) for k in keys}
+        production = env.get("FLASK_ENV", "development") != "development"  # absent (None) = production
+        defaults = {"API_PUBLIC_URL": "https://api.exemple.test", "FRONTEND_URL": "https://app.exemple.test",
+                    "MAIL_MODE": "brevo" if production else "console", "BREVO_API_KEY": "k", "MAIL_FROM_EMAIL": "no-reply@exemple.test"}
+        env = {**defaults, **env}  # un test peut retirer une valeur en la passant à None
+        saved = {k: os.environ.get(k) for k in env}  # tout ce qu'un test modifie est remis comme avant
         for key, value in env.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -442,10 +448,10 @@ class AuthTests(ApiTestCase):
         self.assertIn("Retry-After", blocked.headers)
         self.assertEqual(Actor(self).login("a@exemple.cm").status_code, 429)  # même avec le bon mot de passe
 
-    def test_verrouillage_du_compte_en_base_apres_dix_echecs(self):
+    def test_verrouillage_du_compte_en_base_apres_cinq_echecs(self):
         """Survit au redémarrage et vaut pour tous les serveurs : le compteur en mémoire est remis à zéro ici."""
         user = make_user("a@exemple.cm", matricule="19G00123")
-        for _ in range(10):
+        for _ in range(5):
             limiter._hits.clear()
             Actor(self).login("a@exemple.cm", "Mauvais-Mot-2026")
         self.assertIsNotNone(user.lockedUntil)
@@ -461,9 +467,9 @@ class AuthTests(ApiTestCase):
 
     def test_succes_remet_le_compteur_d_echecs_a_zero(self):
         user = make_user("a@exemple.cm", matricule="19G00123")
-        for _ in range(3):
+        for _ in range(4):  # sous le seuil de verrouillage (5)
             Actor(self).login("a@exemple.cm", "Mauvais-Mot-2026")
-        self.assertEqual(user.failedLoginCount, 3)
+        self.assertEqual(user.failedLoginCount, 4)
         limiter._hits.clear()
         Actor(self).login("a@exemple.cm")
         self.assertEqual(user.failedLoginCount, 0)
@@ -1033,6 +1039,545 @@ class BrevoClientTests(unittest.TestCase):
                 cfg.load(**{**base, **extra})
         ok = cfg.load(**{**base, "MAIL_MODE": "brevo", "BREVO_API_KEY": "k", "MAIL_FROM_EMAIL": "no-reply@exemple.cm"})
         self.assertEqual((ok.Config.MAIL_MODE, ok.Config.FRONTEND_URL), ("brevo", "https://exemple.cm"))
+
+
+CLIENT_ID = "123456-abc.apps.googleusercontent.com"
+CLIENT_SECRET = "GOCSPX-secret-de-test-0123456789"
+FRONT = "https://app.exemple.test"
+
+
+class GoogleConfig(Config):
+    GOOGLE_ENABLED = True
+    GOOGLE_CLIENT_ID = CLIENT_ID
+    GOOGLE_CLIENT_SECRET = CLIENT_SECRET
+    API_PUBLIC_URL = "http://localhost:5000"
+
+
+class GoogleTestCase(ApiTestCase):
+    config_class = GoogleConfig
+
+    def setUp(self):
+        import app.modules.auth.google as google
+        from urllib.parse import parse_qs, urlparse
+
+        super().setUp()
+        self.google = google
+        self.parse_qs, self.urlparse = parse_qs, urlparse
+        self.real_exchange, self.real_post, self.real_jwks = google._exchange_code, google.httpx.post, google._jwks_client
+
+    def tearDown(self):
+        self.google._exchange_code, self.google.httpx.post, self.google._jwks_client = self.real_exchange, self.real_post, self.real_jwks
+
+    def begin(self, actor):
+        response = actor.client.get("/api/auth/google/start")
+        self.assertEqual(response.status_code, 302)
+        return response, self.parse_qs(self.urlparse(response.headers["Location"]).query)
+
+    def claims(self, qs, **override):
+        now = int(datetime.now(timezone.utc).timestamp())
+        base = {"iss": "https://accounts.google.com", "aud": CLIENT_ID, "sub": "g-111", "email": "a@exemple.cm", "email_verified": True,
+                "given_name": "Awa", "family_name": "Ndiaye", "nonce": qs["nonce"][0], "iat": now, "exp": now + 3600}
+        base.update(override)
+        return {k: v for k, v in base.items() if v is not _MISSING}
+
+    def callback(self, actor, qs, claims, **query):
+        self.google._exchange_code = lambda code, verifier: claims
+        params = {"code": "c" * 24, "state": qs["state"][0], **query}
+        return actor.client.get("/api/auth/google/callback", query_string=params)
+
+    def session_cookies(self, response):
+        return [c for c in response.headers.getlist("Set-Cookie") if c.startswith(self.app.config["COOKIE_NAME"] + "=") and "Max-Age=0" not in c]
+
+
+_MISSING = object()
+
+
+class GoogleStartTests(GoogleTestCase):
+    def test_demande_envoyee_a_google_avec_toutes_les_protections(self):
+        response, qs = self.begin(self.anon)
+        location = response.headers["Location"]
+        self.assertTrue(location.startswith("https://accounts.google.com/o/oauth2/v2/auth?"))
+        self.assertEqual(qs["client_id"], [CLIENT_ID])
+        self.assertEqual(qs["redirect_uri"], ["http://localhost:5000/api/auth/google/callback"])
+        self.assertEqual((qs["response_type"], qs["scope"], qs["code_challenge_method"]), (["code"], ["openid email profile"], ["S256"]))
+        self.assertGreaterEqual(len(qs["state"][0]), 40)
+        self.assertGreaterEqual(len(qs["nonce"][0]), 40)
+        self.assertNotIn(CLIENT_SECRET, location)  # le secret ne voyage jamais par le navigateur
+        self.assertNotIn("client_secret", location)
+        cookie = next(c for c in response.headers.getlist("Set-Cookie") if c.startswith("sc_goauth="))
+        for required in ("HttpOnly", "SameSite=Lax", "Path=/api/auth/google", "Max-Age=600"):
+            self.assertIn(required, cookie)
+
+    def test_pkce_defi_correspond_au_verificateur_garde_dans_le_cookie(self):
+        import base64, hashlib
+
+        response, qs = self.begin(self.anon)
+        cookie = self.anon.client.get_cookie("sc_goauth", path="/api/auth/google")
+        flow = jwt.decode(cookie.value, "x" * 64, algorithms=["HS256"], audience="stageconnect-google-flow")
+        expected = base64.urlsafe_b64encode(hashlib.sha256(flow["verifier"].encode()).digest()).rstrip(b"=").decode()
+        self.assertEqual(qs["code_challenge"][0], expected)
+        self.assertEqual((flow["state"], flow["nonce"]), (qs["state"][0], qs["nonce"][0]))
+        self.assertNotIn(flow["verifier"], response.headers["Location"])  # le vérificateur reste côté serveur
+
+    def test_chaque_demande_a_un_etat_different(self):
+        self.assertNotEqual(self.begin(Actor(self))[1]["state"], self.begin(Actor(self))[1]["state"])
+
+    def test_google_non_configure(self):
+        class Off(GoogleConfig):
+            GOOGLE_ENABLED = False
+
+        app = create_app(Off)
+        response = app.test_client().get("/api/auth/google/start")
+        self.assertEqual(response.headers["Location"], f"{FRONT}/login?error=google_unavailable")
+
+    def test_demarrages_limites_par_adresse(self):
+        statuses = [Actor(self).client.get("/api/auth/google/start").headers["Location"].startswith("https://accounts.google.com") for _ in range(22)]
+        self.assertEqual(statuses[:20], [True] * 20)
+        self.assertEqual(statuses[20:], [False, False])
+
+
+class GoogleLoginTests(GoogleTestCase):
+    def setUp(self):
+        super().setUp()
+        self.user = make_user("a@exemple.cm", matricule="19G00123")
+        self.user.emailVerifiedAt = datetime.now(timezone.utc)
+
+    def assert_refused(self, response, error="google_failed"):
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], f"{FRONT}/login?error={error}")
+        self.assertEqual(self.session_cookies(response), [], "aucune session ne doit être ouverte")
+
+    def test_connexion_reussie_rattache_le_compte_et_ouvre_une_session(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        response = self.callback(actor, qs, self.claims(qs))
+        self.assertEqual(response.headers["Location"], f"{FRONT}/auth/google/done")
+        cookie = self.session_cookies(response)[0]
+        for required in ("HttpOnly", "SameSite=Strict", "Path=/"):
+            self.assertIn(required, cookie)
+        self.assertEqual(self.user.googleId, "g-111")
+        self.assertIsNotNone(self.user.lastLoginAt)
+        self.assertEqual(actor.get("/api/auth/session").status_code, 200)  # le cookie ouvre bien la session
+        self.assertEqual(actor.get("/api/auth/session").get_json()["student"]["email"], "a@exemple.cm")
+        self.assertIn("GOOGLE_LINKED", [r.action for r in FAKE.auditlog.rows])
+        self.assertIn("GOOGLE_LOGIN", [r.action for r in FAKE.auditlog.rows])
+
+    def test_les_connexions_suivantes_passent_par_l_identifiant_google(self):
+        self.user.googleId = "g-111"
+        self.user.email = "autre-adresse@exemple.cm"  # l'adresse a changé : l'identifiant Google fait foi
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        self.assertEqual(self.callback(actor, qs, self.claims(qs)).headers["Location"], f"{FRONT}/auth/google/done")
+
+    def test_flux_a_usage_unique_rejeu_refuse(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        claims = self.claims(qs)
+        self.assertEqual(self.callback(actor, qs, claims).headers["Location"], f"{FRONT}/auth/google/done")
+        self.assert_refused(self.callback(actor, qs, claims))  # même retour rejoué : le cookie de flux a disparu
+
+    def test_state_falsifie_ou_absent_refuse(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        self.assert_refused(self.callback(actor, qs, self.claims(qs), state="x" * 43))
+        other = Actor(self)  # navigateur sans flux en cours (CSRF de connexion : lien envoyé à une victime)
+        self.assert_refused(self.callback(other, qs, self.claims(qs)))
+        self.assert_refused(self.callback(Actor(self), qs, self.claims(qs), state=""))
+
+    def test_cookie_de_flux_trafique_refuse(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        forged = jwt.encode({"purpose": "oauth", "state": qs["state"][0], "nonce": qs["nonce"][0], "verifier": "v", "aud": "stageconnect-google-flow",
+                             "iat": 1, "exp": 9999999999}, "autre-cle" * 8, algorithm="HS256")
+        actor.client.set_cookie("sc_goauth", forged, path="/api/auth/google")
+        self.assert_refused(self.callback(actor, qs, self.claims(qs)))
+
+    def test_identites_invalides_refusees(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        cases = {
+            "mauvais destinataire": {"aud": "autre-application.apps.googleusercontent.com"},
+            "mauvais émetteur": {"iss": "https://pirate.example"},
+            "jeton expiré": {"exp": now - 10},
+            "jeton très ancien": {"iat": now - 5000},
+            "nonce d'une autre demande": {"nonce": "n" * 43},
+            "nonce absent": {"nonce": _MISSING},
+            "adresse non vérifiée": {"email_verified": False},
+            "adresse « vérifiée » en texte": {"email_verified": "true"},
+            "vérification absente": {"email_verified": _MISSING},
+            "identifiant absent": {"sub": _MISSING},
+            "adresse absente": {"email": _MISSING},
+            "adresse mal formée": {"email": "pas-une-adresse"},
+        }
+        for name, override in cases.items():
+            actor = Actor(self)
+            _, qs = self.begin(actor)
+            self.assert_refused(self.callback(actor, qs, self.claims(qs, **override)))
+        self.assertIsNone(self.user.googleId)  # aucun rattachement n'a eu lieu
+
+    def test_echec_de_l_echange_avec_google(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+
+        def boom(code, verifier):
+            raise self.google.GoogleAuthError("Google injoignable")
+
+        self.google._exchange_code = boom
+        response = actor.client.get("/api/auth/google/callback", query_string={"code": "c" * 24, "state": qs["state"][0]})
+        self.assert_refused(response)
+
+    def test_refus_de_l_etudiant_chez_google(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        response = actor.client.get("/api/auth/google/callback", query_string={"error": "access_denied", "state": qs["state"][0]})
+        self.assert_refused(response, error="google_denied")
+
+    def test_code_absent_ou_demesure(self):
+        for code in ("", "x", "c" * 5000):
+            actor = Actor(self)
+            _, qs = self.begin(actor)
+            response = actor.client.get("/api/auth/google/callback", query_string={"code": code, "state": qs["state"][0]})
+            self.assert_refused(response)
+
+    def test_compte_suspendu_ou_deja_lie_a_un_autre_google(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        self.user.status = "SUSPENDED"
+        self.assert_refused(self.callback(actor, qs, self.claims(qs)))
+        self.user.status = "ACTIVE"
+        self.user.googleId = "g-quelqu-un-d-autre"
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        self.assert_refused(self.callback(actor, qs, self.claims(qs)))
+        self.assertEqual(self.user.googleId, "g-quelqu-un-d-autre")
+
+    def test_aucune_redirection_ouverte(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        response = self.callback(actor, qs, self.claims(qs), next="https://pirate.example", redirect_uri="https://pirate.example", redirect="https://pirate.example")
+        self.assertEqual(response.headers["Location"], f"{FRONT}/auth/google/done")
+        bad = self.callback(Actor(self), qs, self.claims(qs), next="https://pirate.example")
+        self.assertTrue(bad.headers["Location"].startswith(FRONT))
+
+    def test_le_flux_est_lie_aux_cookies_et_se_nettoie(self):
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        response = self.callback(actor, qs, self.claims(qs))
+        cleared = [c for c in response.headers.getlist("Set-Cookie") if c.startswith("sc_goauth=") and "Max-Age=0" in c]
+        self.assertEqual(len(cleared), 1)
+
+
+class GooglePreHijackTests(GoogleTestCase):
+    def test_compte_cree_par_un_attaquant_avant_le_vrai_proprietaire(self):
+        """L'attaquant s'inscrit avec l'adresse de la victime (sans la prouver) puis attend qu'elle utilise Google."""
+        attacker = Actor(self)
+        self.assertEqual(attacker.client.post("/api/auth/register", json={
+            "email": "victime@exemple.cm", "firstName": "Pirate", "lastName": "X", "matricule": "19G66666",
+            "password": "Mot-de-passe-du-pirate-1", "acceptedTerms": True}).status_code, 201)
+        attacker_session = attacker.cookie
+        self.assertEqual(attacker.get("/api/auth/me").status_code, 200)
+
+        victim = Actor(self)
+        _, qs = self.begin(victim)
+        done = self.callback(victim, qs, self.claims(qs, email="victime@exemple.cm", sub="g-victime"))
+        self.assertEqual(done.headers["Location"], f"{FRONT}/auth/google/done")
+
+        user = FAKE.user.rows[0]
+        self.assertEqual(user.googleId, "g-victime")
+        self.assertIsNone(user.passwordHash)  # le mot de passe de l'attaquant n'existe plus
+        self.assertIsNotNone(user.emailVerifiedAt)
+        stale = self.app.test_client()
+        stale.set_cookie(self.app.config["COOKIE_NAME"], attacker_session)
+        self.assertEqual(stale.get("/api/auth/me").status_code, 401)  # sa session ouverte est coupée
+        self.assertEqual(Actor(self).login("victime@exemple.cm", "Mot-de-passe-du-pirate-1").status_code, 401)
+        self.assertIn("GOOGLE_LINKED_PASSWORD_REMOVED", [r.action for r in FAKE.auditlog.rows])
+
+    def test_compte_deja_verifie_garde_son_mot_de_passe(self):
+        user = make_user("a@exemple.cm", matricule="19G00123")
+        user.emailVerifiedAt = datetime.now(timezone.utc)
+        actor = Actor(self)
+        _, qs = self.begin(actor)
+        self.callback(actor, qs, self.claims(qs))
+        self.assertIsNotNone(user.passwordHash)
+        self.assertEqual(Actor(self).login("a@exemple.cm").status_code, 200)
+
+
+class GoogleSignupTests(GoogleTestCase):
+    def arrive(self, actor=None, **override):
+        actor = actor or Actor(self)
+        _, qs = self.begin(actor)
+        return actor, self.callback(actor, qs, self.claims(qs, **override))
+
+    def form(self, **extra):
+        return {"matricule": "19G00123", "level": "Licence 3", "acceptedTerms": True, **extra}
+
+    def test_nouvelle_personne_va_vers_la_finalisation_sans_compte_cree(self):
+        actor, response = self.arrive()
+        self.assertEqual(response.headers["Location"], f"{FRONT}/auth/google/complete")
+        self.assertEqual(self.session_cookies(response), [])  # pas de session avant d'avoir accepté les conditions
+        self.assertEqual(FAKE.user.rows, [])
+        cookie = next(c for c in response.headers.getlist("Set-Cookie") if c.startswith("sc_gsignup="))
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("Path=/api/auth/google", cookie)
+        pending = actor.get("/api/auth/google/pending").get_json()
+        self.assertEqual(pending, {"email": "a@exemple.cm", "firstName": "Awa", "lastName": "Ndiaye"})
+
+    def test_finalisation_cree_le_compte_et_ouvre_la_session(self):
+        actor, _ = self.arrive()
+        self.assertEqual(actor.post("/api/auth/google/complete", json=self.form()).status_code, 201)
+        user = FAKE.user.rows[0]
+        self.assertEqual((user.googleId, user.email, user.role), ("g-111", "a@exemple.cm", "STUDENT"))
+        self.assertIsNotNone(user.emailVerifiedAt)  # adresse prouvée par Google
+        self.assertIsNone(user.passwordHash)
+        self.assertEqual(sorted(c.type for c in FAKE.consent.rows), ["PRIVACY", "TERMS"])
+        self.assertEqual(actor.get("/api/auth/session").status_code, 200)
+        self.assertEqual(actor.get("/api/auth/google/pending").status_code, 404)  # billet à usage unique
+
+    def test_conditions_obligatoires_et_champs_valides(self):
+        actor, _ = self.arrive()
+        for bad in ({"acceptedTerms": False}, {"acceptedTerms": "true"}, {"matricule": "x"}, {"firstName": "<script>"}, {"phone": "abc"}):
+            self.assertEqual(actor.post("/api/auth/google/complete", json=self.form(**bad)).status_code, 400, bad)
+        self.assertEqual(FAKE.user.rows, [])
+
+    def test_donnees_du_billet_non_modifiables_par_le_client(self):
+        actor, _ = self.arrive()
+        actor.post("/api/auth/google/complete", json=self.form(email="pirate@exemple.cm", googleId="g-autre", role="ADMIN", status="ACTIVE", emailVerifiedAt="x"))
+        user = FAKE.user.rows[0]
+        self.assertEqual((user.email, user.googleId, user.role), ("a@exemple.cm", "g-111", "STUDENT"))
+
+    def test_billet_absent_expire_ou_falsifie(self):
+        self.assertEqual(self.anon.post("/api/auth/google/complete", json=self.form()).status_code, 400)
+        self.assertEqual(self.anon.get("/api/auth/google/pending").status_code, 404)
+        for name, token in (
+            ("autre clé", jwt.encode({"purpose": "signup", "sub": "g-1", "email": "p@exemple.cm", "firstName": "P", "lastName": "X", "aud": "stageconnect-google-flow", "iat": 1, "exp": 9999999999}, "autre-cle" * 8, algorithm="HS256")),
+            ("expiré", jwt.encode({"purpose": "signup", "sub": "g-1", "email": "p@exemple.cm", "firstName": "P", "lastName": "X", "aud": "stageconnect-google-flow", "iat": 1, "exp": 2}, "x" * 64, algorithm="HS256")),
+            ("billet d'un autre usage (flux de connexion)", jwt.encode({"purpose": "oauth", "state": "s", "nonce": "n", "verifier": "v", "aud": "stageconnect-google-flow", "iat": 1, "exp": 9999999999}, "x" * 64, algorithm="HS256")),
+        ):
+            actor = Actor(self)
+            actor.client.set_cookie("sc_gsignup", token, path="/api/auth/google")
+            self.assertEqual(actor.post("/api/auth/google/complete", json=self.form()).status_code, 400, name)
+        self.assertEqual(FAKE.user.rows, [])
+
+    def test_matricule_deja_pris_et_ecriture_depuis_un_autre_site(self):
+        make_user("autre@exemple.cm", matricule="19G00123")
+        actor, _ = self.arrive()
+        self.assertEqual(actor.post("/api/auth/google/complete", json=self.form()).status_code, 409)
+        evil = actor.client.post("/api/auth/google/complete", json=self.form(matricule="19G00999"), headers={"Origin": "https://pirate.example"})
+        self.assertEqual(evil.status_code, 403)
+
+    def test_compte_google_ne_peut_pas_se_connecter_par_mot_de_passe(self):
+        actor, _ = self.arrive()
+        actor.post("/api/auth/google/complete", json=self.form())
+        for password in ("", "n'importe-quoi-12345Aa", "None", "null"):
+            limiter._hits.clear()  # on teste le refus du mot de passe, pas la limitation
+            self.assertEqual(Actor(self).login("a@exemple.cm", password or "x").status_code, 401, repr(password))
+        limiter._hits.clear()
+        self.assertEqual(Actor(self).login("19G00123", "n'importe-quoi-12345Aa").status_code, 401)
+
+
+class GoogleTokenExchangeTests(GoogleTestCase):
+    """L'échange réel avec Google (réseau simulé) : signature RS256, secret, erreurs."""
+
+    def setUp(self):
+        super().setUp()
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        self.good = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.evil = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.google._jwks_client = lambda: types.SimpleNamespace(get_signing_key_from_jwt=lambda token: types.SimpleNamespace(key=self.good.public_key()))
+        self.calls = []
+
+    def id_token(self, key, **override):
+        now = int(datetime.now(timezone.utc).timestamp())
+        claims = {"iss": "https://accounts.google.com", "aud": CLIENT_ID, "sub": "g-111", "email": "a@exemple.cm", "email_verified": True,
+                  "nonce": "n", "iat": now, "exp": now + 3600, **override}
+        return jwt.encode(claims, key, algorithm="RS256")
+
+    def exchange(self, token=None, status=200, text=""):
+        def fake_post(url, **kwargs):
+            self.calls.append((url, kwargs))
+            return types.SimpleNamespace(status_code=status, text=text, json=lambda: {"id_token": token})
+
+        self.google.httpx.post = fake_post
+        with self.app.app_context():
+            return self.real_exchange("code-d-autorisation", "verificateur-pkce")
+
+    def test_requete_envoyee_a_google(self):
+        self.exchange(self.id_token(self.good))
+        url, kwargs = self.calls[0]
+        self.assertEqual(url, "https://oauth2.googleapis.com/token")  # HTTPS, adresse fixe
+        data = kwargs["data"]
+        self.assertEqual((data["grant_type"], data["code"], data["code_verifier"]), ("authorization_code", "code-d-autorisation", "verificateur-pkce"))
+        self.assertEqual(data["redirect_uri"], "http://localhost:5000/api/auth/google/callback")
+        self.assertEqual(data["client_secret"], CLIENT_SECRET)  # le secret ne part que dans ce corps, de serveur à serveur
+        self.assertIs(kwargs["follow_redirects"], False)
+        self.assertLessEqual(kwargs["timeout"], 10)
+
+    def test_signature_valide_acceptee(self):
+        self.assertEqual(self.exchange(self.id_token(self.good))["sub"], "g-111")
+
+    def test_signature_forgee_refusee(self):
+        with self.assertRaises(self.google.GoogleAuthError):
+            self.exchange(self.id_token(self.evil))  # signé avec une autre clé : même contenu, fausse signature
+
+    def test_jeton_non_signe_ou_algorithme_faible_refuse(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        claims = {"iss": "https://accounts.google.com", "aud": CLIENT_ID, "sub": "g-1", "iat": now, "exp": now + 60}
+        for token in (jwt.encode(claims, None, algorithm="none"), jwt.encode(claims, "secret-partage-de-32-octets-minimum!!", algorithm="HS256")):
+            with self.assertRaises(self.google.GoogleAuthError):
+                self.exchange(token)
+
+    def test_autre_application_ou_emetteur_refuses_des_la_signature(self):
+        for override in ({"aud": "autre.apps.googleusercontent.com"}, {"iss": "https://pirate.example"}):
+            with self.assertRaises(self.google.GoogleAuthError):
+                self.exchange(self.id_token(self.good, **override))
+
+    def test_erreur_de_google_sans_fuite_du_corps(self):
+        with self.assertRaises(self.google.GoogleAuthError) as ctx:
+            self.exchange(status=400, text=f"invalid_grant {CLIENT_SECRET}")
+        self.assertEqual(str(ctx.exception), "Google a répondu HTTP 400")
+        self.assertNotIn(CLIENT_SECRET, str(ctx.exception))
+
+    def test_reponse_sans_jeton_ou_reseau_coupe(self):
+        with self.assertRaises(self.google.GoogleAuthError):
+            self.exchange(token=None)
+
+        def refused(*args, **kwargs):
+            import httpx
+
+            raise httpx.ConnectError("x", request=httpx.Request("POST", "https://oauth2.googleapis.com/token"))
+
+        self.google.httpx.post = refused
+        with self.app.app_context(), self.assertRaises(self.google.GoogleAuthError) as ctx:
+            self.real_exchange("code", "verifier")
+        self.assertNotIn(CLIENT_SECRET, str(ctx.exception))
+
+
+class GoogleConfigTests(unittest.TestCase):
+    def test_un_seul_des_deux_identifiants_refuse_au_demarrage(self):
+        loader = ConfigTests("test_samesite_none_refuse")
+        base = {"FLASK_ENV": "development", "JWT_SECRET": "z" * 64}
+        for env in ({"GOOGLE_CLIENT_ID": CLIENT_ID, "GOOGLE_CLIENT_SECRET": ""}, {"GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": CLIENT_SECRET}):
+            with self.assertRaises(Exception):
+                loader.load(**base, **env)
+        both = loader.load(**base, GOOGLE_CLIENT_ID=CLIENT_ID, GOOGLE_CLIENT_SECRET=CLIENT_SECRET)
+        self.assertTrue(both.Config.GOOGLE_ENABLED)
+        none = loader.load(**base, GOOGLE_CLIENT_ID="", GOOGLE_CLIENT_SECRET="")
+        self.assertFalse(none.Config.GOOGLE_ENABLED)
+
+    def test_adresse_de_retour_https_obligatoire_en_production(self):
+        loader = ConfigTests("test_samesite_none_refuse")
+        prod = {"FLASK_ENV": "production", "JWT_SECRET": "z" * 64, "CORS_ORIGINS": "https://exemple.cm", "FRONTEND_URL": "https://exemple.cm",
+                "MAIL_MODE": "brevo", "BREVO_API_KEY": "k", "MAIL_FROM_EMAIL": "no-reply@exemple.cm"}
+        with self.assertRaises(Exception):
+            loader.load(**prod, API_PUBLIC_URL=None)  # API_PUBLIC_URL absent
+        with self.assertRaises(Exception):
+            loader.load(**prod, API_PUBLIC_URL="http://api.exemple.cm")
+        ok = loader.load(**prod, API_PUBLIC_URL="https://api.exemple.cm/")
+        self.assertEqual(ok.Config.API_PUBLIC_URL, "https://api.exemple.cm")  # barre finale retirée
+
+
+class AvatarConfig(Config):
+    UPLOAD_DIR = ""  # renseigné dans setUp (dossier temporaire)
+
+
+def _image_bytes(fmt="PNG", size=(300, 200), exif=False):
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    image = Image.new("RGB", size, (200, 30, 30))
+    if exif:
+        data = Image.Exif()
+        data[0x010F] = "AppareilSecret"  # marque : doit disparaître après ré-encodage
+        image.save(out, format=fmt, exif=data)
+    else:
+        image.save(out, format=fmt)
+    return out.getvalue()
+
+
+class AvatarTests(ApiTestCase):
+    def setUp(self):
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+        class Cfg(Config):
+            UPLOAD_DIR = self.tmp.name
+
+        self.config_class = Cfg
+        super().setUp()
+        self.alice = make_user("alice@exemple.cm", matricule="19G00001")
+        self.a = self.actor(self.alice)
+
+    def send(self, actor, data, name="photo.png", mime="image/png"):
+        import io
+
+        return actor.post("/api/students/me/avatar", data={"file": (io.BytesIO(data), name, mime)}, content_type="multipart/form-data")
+
+    def test_envoi_reussi_et_photo_servie_en_webp_carre(self):
+        import io
+
+        from PIL import Image
+
+        response = self.send(self.a, _image_bytes("PNG", (300, 200)))
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        url = response.get_json()["avatarUrl"]
+        self.assertTrue(url.startswith("http://localhost:5000/api/students/avatar/"))
+        served = self.anon.get(url.replace("http://localhost:5000", ""))  # lecture publique par adresse aléatoire
+        self.assertEqual(served.status_code, 200)
+        self.assertEqual(served.mimetype, "image/webp")
+        self.assertIn("immutable", served.headers["Cache-Control"])
+        with Image.open(io.BytesIO(served.data)) as image:
+            self.assertEqual((image.format, image.size), ("WEBP", (256, 256)))
+        # le profil renvoie la même adresse
+        self.assertEqual(self.a.get("/api/auth/me").get_json()["avatarUrl"], url)
+
+    def test_metadonnees_exif_supprimees(self):
+        response = self.send(self.a, _image_bytes("JPEG", (400, 400), exif=True), "p.jpg", "image/jpeg")
+        self.assertEqual(response.status_code, 200)
+        key = response.get_json()["avatarUrl"].rsplit("/", 1)[1]
+        stored = (Path(self.tmp.name) / "avatars" / key).read_bytes()
+        self.assertNotIn(b"AppareilSecret", stored)
+        self.assertNotIn(b"Exif", stored)
+
+    def test_envoi_exige_session_et_csrf(self):
+        self.assertEqual(self.send(self.anon, _image_bytes()).status_code, 401)
+        self.a.csrf = None
+        self.assertEqual(self.send(self.a, _image_bytes()).status_code, 403)
+
+    def test_faux_fichier_refuse_malgre_extension_et_type_images(self):
+        for payload in (b"<script>alert(1)</script>", b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"GIF89a" + b"\x00" * 50, b""):
+            response = self.send(self.a, payload, "photo.png", "image/png")
+            self.assertEqual(response.status_code, 400, payload[:20])
+        self.assertFalse((Path(self.tmp.name) / "avatars").exists() and any((Path(self.tmp.name) / "avatars").iterdir()))
+
+    def test_gif_et_image_trop_petite_refuses(self):
+        self.assertEqual(self.send(self.a, _image_bytes("GIF")).status_code, 400)
+        self.assertEqual(self.send(self.a, _image_bytes("PNG", (10, 10))).status_code, 400)
+
+    def test_champ_fichier_absent(self):
+        self.assertEqual(self.a.post("/api/students/me/avatar", data={}, content_type="multipart/form-data").status_code, 400)
+
+    def test_trop_lourd_refuse(self):
+        self.assertIn(self.send(self.a, b"\x89PNG" + b"0" * (2 * 1024 * 1024 + 10)).status_code, (400, 413))
+
+    def test_ancienne_photo_supprimee_au_remplacement(self):
+        first = self.send(self.a, _image_bytes()).get_json()["avatarUrl"].rsplit("/", 1)[1]
+        second = self.send(self.a, _image_bytes("PNG", (500, 500))).get_json()["avatarUrl"].rsplit("/", 1)[1]
+        self.assertNotEqual(first, second)
+        folder = Path(self.tmp.name) / "avatars"
+        self.assertFalse((folder / first).exists())
+        self.assertTrue((folder / second).exists())
+
+    def test_adresses_malveillantes_refusees(self):
+        for key in ("..%2f..%2f.env", "%2e%2e%2f.env", "../x.webp", "abc.webp", "A" * 32 + ".webp", "0" * 32 + ".png", "0" * 32 + ".webp"):
+            self.assertEqual(self.anon.get(f"/api/students/avatar/{key}").status_code, 404, key)
+
+    def test_profil_ignore_une_valeur_non_conforme_en_base(self):
+        FAKE.student.rows[0].avatarUrl = "javascript:alert(1)"
+        self.assertNotIn("avatarUrl", self.a.get("/api/auth/me").get_json())
 
 
 if __name__ == "__main__":

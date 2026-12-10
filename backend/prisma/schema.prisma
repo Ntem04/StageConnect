@@ -1,0 +1,646 @@
+// =====================================================================================
+// StageConnect : schéma PostgreSQL complet (étudiants, entreprises, établissements, admin)
+//
+// Conventions
+//  - Tous les noms de champs déjà utilisés par le backend Flask sont conservés.
+//  - Les colonnes de texte court ont une taille maximale (@db.VarChar) qui reprend la validation
+//    de l'API : seconde barrière si une validation est oubliée un jour.
+//  - Les contraintes que Prisma ne sait pas exprimer (index partiels, CHECK, recherche) sont dans
+//    prisma/post_migration.sql, à exécuter après la migration.
+//  - Dates en UTC. Montants en FCFA (entiers).
+// =====================================================================================
+
+generator client {
+  provider  = "prisma-client-py"
+  interface = "sync"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =====================================================================================
+// ÉNUMÉRATIONS
+// =====================================================================================
+
+enum Role {
+  STUDENT
+  COMPANY
+  SCHOOL
+  ADMIN
+}
+
+enum AccountStatus {
+  PENDING // en attente (e-mail non vérifié, entreprise ou école à valider)
+  ACTIVE
+  SUSPENDED
+}
+
+enum WorkMode {
+  ONSITE
+  REMOTE
+  HYBRID
+}
+
+enum InternshipType {
+  ACADEMIC // stage académique / PFE
+  PROFESSIONAL
+  VACATION
+}
+
+enum OfferStatus {
+  DRAFT // brouillon de l'entreprise
+  PENDING_REVIEW // en attente de modération (entreprise non vérifiée)
+  PUBLISHED
+  CLOSED
+  HIDDEN // masquée par la modération
+}
+
+enum ApplicationStatus {
+  PENDING
+  REVIEWING
+  INTERVIEW
+  ACCEPTED
+  REJECTED
+}
+
+enum ApplicationEventType {
+  SUBMITTED
+  STATUS_CHANGED
+  INTERVIEW_SCHEDULED
+  SCHOOL_SUBMITTED
+  SCHOOL_APPROVED
+  SCHOOL_REJECTED
+  CONVENTION_SIGNED
+  WITHDRAWN
+}
+
+enum SchoolValidationStatus {
+  NOT_SUBMITTED
+  PENDING_SCHOOL
+  APPROVED
+  REJECTED
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  DONE
+  CANCELLED
+}
+
+enum AgreementStatus {
+  DRAFT
+  PENDING_SCHOOL
+  PENDING_COMPANY
+  SIGNED
+  REJECTED
+  CANCELLED
+}
+
+enum ProjectCategory {
+  WEB
+  MOBILE
+  DATA
+  SECURITY
+  OTHER
+}
+
+enum DocumentType {
+  CV
+  PORTFOLIO
+  ATTESTATION
+  OTHER
+}
+
+enum ScanStatus {
+  PENDING // fichier envoyé, analyse antivirus pas encore faite
+  CLEAN
+  INFECTED
+  FAILED
+}
+
+enum LinkPlatform {
+  GITHUB
+  LINKEDIN
+  WEBSITE
+  OTHER
+}
+
+enum NotificationCategory {
+  APPLICATION
+  OFFER
+  PROFILE
+  SYSTEM
+}
+
+enum NotificationFrequency {
+  IMMEDIATE
+  DAILY
+  WEEKLY
+}
+
+enum TokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum ConsentType {
+  TERMS
+  PRIVACY
+}
+
+enum ReportReason {
+  SCAM
+  MISLEADING
+  DUPLICATE
+  INAPPROPRIATE
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  DISMISSED
+}
+
+// =====================================================================================
+// RÉFÉRENTIELS
+// =====================================================================================
+
+model City {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique @db.VarChar(80)
+  region    String?   @db.VarChar(80)
+  students  Student[]
+  companies Company[]
+  schools   School[]
+  offers    Offer[]
+}
+
+model Domain {
+  id     Int     @id @default(autoincrement())
+  name   String  @unique @db.VarChar(80)
+  offers Offer[]
+}
+
+model Skill {
+  id       Int            @id @default(autoincrement())
+  name     String         @unique @db.VarChar(60)
+  students StudentSkill[]
+  offers   OfferSkill[]
+}
+
+// =====================================================================================
+// COMPTES ET SÉCURITÉ
+// =====================================================================================
+
+model User {
+  id                String        @id @default(uuid())
+  email             String        @unique @db.VarChar(254) // toujours en minuscules (voir post_migration.sql)
+  passwordHash      String?
+  googleId          String?       @unique
+  role              Role          @default(STUDENT)
+  // ACTIVE par défaut tant que la vérification d'e-mail n'existe pas ; passer à PENDING ensuite
+  status            AccountStatus @default(ACTIVE)
+  // Incrémenté à la déconnexion et au changement de mot de passe : révoque tous les jetons émis
+  tokenVersion      Int           @default(0)
+  emailVerifiedAt   DateTime?
+  lastLoginAt       DateTime?
+  failedLoginCount  Int           @default(0)
+  lockedUntil       DateTime? // verrouillage temporaire après trop d'échecs
+  passwordChangedAt DateTime?
+  deletedAt         DateTime? // suppression logique (droit à l'effacement : anonymiser puis supprimer)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  student                Student?
+  company                Company?
+  school                 School?
+  notifications          Notification[]
+  notificationPreference NotificationPreference?
+  sessions               Session[]
+  oneTimeTokens          OneTimeToken[]
+  consents               Consent[]
+  auditLogs              AuditLog[]
+  applicationEvents      ApplicationEvent[]
+
+  @@index([role, status])
+}
+
+// Sessions longues (jeton de rafraîchissement en cookie HttpOnly) : seul le haché est stocké
+model Session {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique // SHA-256 du jeton, jamais le jeton lui-même
+  userAgent  String?   @db.VarChar(300)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// Jetons à usage unique : vérification d'e-mail, réinitialisation de mot de passe
+model OneTimeToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      TokenType
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+}
+
+// Preuve du consentement (RGPD) : conditions d'utilisation et politique de confidentialité
+model Consent {
+  id         String      @id @default(uuid())
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       ConsentType
+  version    String      @db.VarChar(20) // version du texte accepté
+  acceptedAt DateTime    @default(now())
+
+  @@index([userId, type])
+}
+
+// Journal des événements de sécurité et des actions d'administration (à conserver, à ne pas modifier)
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String   @db.VarChar(60) // ex. LOGIN_FAILED, PASSWORD_CHANGED, OFFER_HIDDEN
+  entityType String?  @db.VarChar(40)
+  entityId   String?
+  metadata   Json?
+  ipHash     String?  @db.VarChar(64) // adresse IP hachée : traçable sans conserver la donnée brute
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+}
+
+// =====================================================================================
+// ÉTABLISSEMENTS, ENTREPRISES, ÉTUDIANTS
+// =====================================================================================
+
+// Un établissement existe sans compte : l'étudiant le choisit à l'inscription (userId optionnel,
+// rempli quand l'établissement ouvre son espace)
+model School {
+  id         String    @id @default(uuid())
+  userId     String?   @unique
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name       String    @unique @db.VarChar(160)
+  shortName  String?   @db.VarChar(20) // ex. ENSPD
+  address    String?   @db.VarChar(200)
+  logoUrl    String?   @db.VarChar(500)
+  isVerified Boolean   @default(false)
+  cityId     Int
+  city       City      @relation(fields: [cityId], references: [id])
+  students   Student[]
+}
+
+// Une entreprise peut exister sans compte (offres importées, créées par l'administrateur)
+model Company {
+  id          String    @id @default(uuid())
+  userId      String?   @unique
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name        String    @db.VarChar(160)
+  sector      String    @db.VarChar(80)
+  description String?   @db.Text
+  websiteUrl  String?   @db.VarChar(300)
+  logoUrl     String?   @db.VarChar(500)
+  address     String?   @db.VarChar(200)
+  phone       String?   @db.VarChar(20)
+  isVerified  Boolean   @default(false) // seule une entreprise vérifiée publie sans modération
+  verifiedAt  DateTime?
+  cityId      Int
+  city        City      @relation(fields: [cityId], references: [id])
+  offers      Offer[]
+
+  @@index([isVerified])
+}
+
+model Student {
+  id               String    @id @default(uuid())
+  userId           String    @unique
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firstName        String    @db.VarChar(80)
+  lastName         String    @db.VarChar(80)
+  phone            String?   @db.VarChar(20)
+  major            String?   @db.VarChar(120) // filière
+  level            String?   @db.VarChar(80)
+  bio              String?   @db.Text
+  avatarUrl        String?   @db.VarChar(500)
+  githubUrl        String?   @db.VarChar(300) // raccourcis ; la liste complète est dans StudentLink
+  linkedinUrl      String?   @db.VarChar(300)
+  portfolioUrl     String?   @db.VarChar(300)
+  cvUrl            String?   @db.VarChar(500) // CV principal ; fichiers dans StudentDocument
+  matricule        String?   @db.VarChar(20)
+  isSchoolVerified Boolean   @default(false)
+  verifiedAt       DateTime? // date de validation par l'établissement
+  schoolId         String?
+  school           School?   @relation(fields: [schoolId], references: [id])
+  cityId           Int?
+  city             City?     @relation(fields: [cityId], references: [id])
+
+  projects      Project[]
+  documents     StudentDocument[]
+  links         StudentLink[]
+  skills        StudentSkill[]
+  applications  Application[]
+  favorites     Favorite[]
+  stageRequests StageRequestLetter[]
+  offerReports  OfferReport[]
+
+  // Unicité du matricule dans un établissement. Postgres ignore les valeurs NULL dans un index
+  // composite : l'index partiel de post_migration.sql complète cette règle.
+  @@unique([schoolId, matricule])
+  @@index([schoolId])
+  @@index([matricule])
+}
+
+model StudentLink {
+  id        String       @id @default(uuid())
+  studentId String
+  student   Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  platform  LinkPlatform @default(OTHER)
+  label     String       @db.VarChar(60)
+  url       String       @db.VarChar(300) // HTTPS uniquement : contrôlé par l'API
+  createdAt DateTime     @default(now())
+
+  @@index([studentId])
+}
+
+model Project {
+  id               String          @id @default(uuid())
+  studentId        String
+  student          Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  title            String          @db.VarChar(120)
+  category         ProjectCategory @default(WEB)
+  shortDescription String          @db.VarChar(300)
+  description      String          @db.Text
+  technologies     String[]
+  imageUrl         String?         @db.VarChar(500)
+  repoUrl          String?         @db.VarChar(300)
+  demoUrl          String?         @db.VarChar(300)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([studentId, createdAt])
+}
+
+// Fichiers privés : jamais d'adresse publique, téléchargement via l'API après contrôle du propriétaire
+model StudentDocument {
+  id             String       @id @default(uuid())
+  studentId      String
+  student        Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  title          String       @db.VarChar(120)
+  type           DocumentType @default(CV)
+  fileName       String       @db.VarChar(200)
+  mimeType       String       @db.VarChar(100)
+  sizeBytes      Int
+  storageKey     String       @unique // clé dans le stockage privé (S3/Cloudinary), pas une URL publique
+  checksumSha256 String?      @db.VarChar(64)
+  scanStatus     ScanStatus   @default(PENDING)
+  uploadedAt     DateTime     @default(now())
+
+  applications Application[]
+
+  @@index([studentId, type])
+}
+
+model StudentSkill {
+  studentId String
+  skillId   Int
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  skill     Skill   @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([studentId, skillId])
+}
+
+// =====================================================================================
+// OFFRES
+// =====================================================================================
+
+model Offer {
+  id             String         @id @default(uuid())
+  companyId      String?
+  // SetNull : supprimer une entreprise ne détruit pas les offres ni l'historique des candidatures
+  company        Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  title          String         @db.VarChar(160)
+  description    String         @db.Text
+  missions       String?        @db.Text
+  requirements   String?        @db.Text
+  type           InternshipType @default(ACADEMIC)
+  workMode       WorkMode       @default(ONSITE)
+  durationMonths Int
+  positionsCount Int            @default(1)
+  startDate      DateTime?
+  stipendFcfa    Int?
+  deadline       DateTime
+  status         OfferStatus    @default(PUBLISHED)
+  isScraped      Boolean        @default(false)
+  externalUrl    String?        @db.VarChar(500)
+  domainId       Int
+  domain         Domain         @relation(fields: [domainId], references: [id])
+  cityId         Int
+  city           City           @relation(fields: [cityId], references: [id])
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  skills        OfferSkill[]
+  applications  Application[]
+  favorites     Favorite[]
+  reports       OfferReport[]
+  stageRequests StageRequestLetter[]
+
+  @@index([cityId, domainId, status])
+  @@index([status, deadline])
+  @@index([companyId])
+  @@index([createdAt])
+}
+
+model OfferSkill {
+  offerId String
+  skillId Int
+  offer   Offer  @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  skill   Skill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([offerId, skillId])
+}
+
+model Favorite {
+  studentId String
+  offerId   String
+  createdAt DateTime @default(now())
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  offer     Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@id([studentId, offerId])
+  @@index([offerId])
+}
+
+// Signalement d'une offre suspecte par un étudiant (modération)
+model OfferReport {
+  id        String       @id @default(uuid())
+  offerId   String
+  offer     Offer        @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  reason    ReportReason
+  details   String?      @db.VarChar(1000)
+  status    ReportStatus @default(OPEN)
+  createdAt DateTime     @default(now())
+
+  @@unique([offerId, studentId])
+  @@index([status, createdAt])
+}
+
+// =====================================================================================
+// CANDIDATURES, ENTRETIENS, CONVENTIONS
+// =====================================================================================
+
+model Application {
+  id                     String                 @id @default(uuid())
+  offerId                String
+  // Restrict : on ne supprime pas une offre qui a des candidatures (la fermer ou la masquer)
+  offer                  Offer                  @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  studentId              String
+  student                Student                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  coverLetter            String?                @db.Text
+  cvDocumentId           String?
+  cvDocument             StudentDocument?       @relation(fields: [cvDocumentId], references: [id], onDelete: SetNull)
+  cvUrlSnapshot          String?                @db.VarChar(500)
+  requestLetterPdfUrl    String?                @db.VarChar(500)
+  status                 ApplicationStatus      @default(PENDING)
+  schoolValidationStatus SchoolValidationStatus @default(NOT_SUBMITTED)
+  conventionPdfUrl       String?                @db.VarChar(500)
+  // Notes internes de l'entreprise : ne jamais les renvoyer à l'étudiant
+  notes                  String?                @db.Text
+  appliedAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  events     ApplicationEvent[]
+  interviews Interview[]
+  agreement  InternshipAgreement?
+
+  // Règle : un étudiant ne postule qu'une fois à une même offre
+  @@unique([offerId, studentId])
+  @@index([studentId, status])
+  @@index([offerId, status])
+}
+
+// Historique de la candidature : alimente la frise « Suivi de votre candidature »
+model ApplicationEvent {
+  id            String               @id @default(uuid())
+  applicationId String
+  application   Application          @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  type          ApplicationEventType
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus?
+  actorId       String?
+  actor         User?                @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  message       String?              @db.VarChar(1000)
+  createdAt     DateTime             @default(now())
+
+  @@index([applicationId, createdAt])
+}
+
+model Interview {
+  id              String          @id @default(uuid())
+  applicationId   String
+  application     Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  scheduledAt     DateTime
+  durationMinutes Int?
+  mode            WorkMode        @default(ONSITE)
+  location        String?         @db.VarChar(200)
+  meetingUrl      String?         @db.VarChar(300)
+  status          InterviewStatus @default(SCHEDULED)
+  notes           String?         @db.VarChar(1000)
+  createdAt       DateTime        @default(now())
+
+  @@index([applicationId])
+  @@index([scheduledAt])
+}
+
+// Convention de stage : étudiant, entreprise et établissement la valident chacun
+model InternshipAgreement {
+  id                String          @id @default(uuid())
+  applicationId     String          @unique
+  application       Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  status            AgreementStatus @default(DRAFT)
+  startDate         DateTime
+  endDate           DateTime
+  companyTutorName  String?         @db.VarChar(120)
+  companyTutorEmail String?         @db.VarChar(254)
+  schoolTutorName   String?         @db.VarChar(120)
+  schoolTutorEmail  String?         @db.VarChar(254)
+  pdfStorageKey     String?
+  studentSignedAt   DateTime?
+  companySignedAt   DateTime?
+  schoolSignedAt    DateTime?
+  rejectionReason   String?         @db.VarChar(500)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+}
+
+// Lettres de demande de stage générées (page « Demande de stage »)
+model StageRequestLetter {
+  id             String   @id @default(uuid())
+  studentId      String
+  student        Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  offerId        String?
+  offer          Offer?   @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  companyName    String   @db.VarChar(160)
+  recipientTitle String?  @db.VarChar(120)
+  companyCity    String?  @db.VarChar(80)
+  subject        String   @db.VarChar(200)
+  body           String?  @db.VarChar(2000)
+  pdfStorageKey  String?
+  createdAt      DateTime @default(now())
+
+  @@index([studentId, createdAt])
+}
+
+// =====================================================================================
+// NOTIFICATIONS
+// =====================================================================================
+
+model Notification {
+  id            String               @id @default(uuid())
+  userId        String
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String               @db.VarChar(160)
+  message       String               @db.Text
+  category      NotificationCategory @default(SYSTEM)
+  isRead        Boolean              @default(false)
+  actionLabel   String?              @db.VarChar(60)
+  actionRoute   String?              @db.VarChar(200) // chemin interne de l'application uniquement
+  applicationId String? // candidature concernée, si la notification en parle
+  data          Json? // détails affichés (poste, entreprise, dates, encadré de résultat)
+  createdAt     DateTime             @default(now())
+
+  @@index([userId, isRead])
+  @@index([userId, createdAt])
+}
+
+model NotificationPreference {
+  id                 String                @id @default(uuid())
+  userId             String                @unique
+  user               User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailEnabled       Boolean               @default(true)
+  platformEnabled    Boolean               @default(true)
+  smsEnabled         Boolean               @default(false)
+  frequency          NotificationFrequency @default(IMMEDIATE)
+  applicationUpdates Boolean               @default(true)
+  newOffersAlert     Boolean               @default(true)
+  securityAlerts     Boolean               @default(true)
+}

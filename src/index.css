@@ -1,0 +1,154 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap');
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "DM Sans", ui-monospace, monospace;
+
+  /* Une seule famille de gris : "slate" suit la palette neutre */
+  --color-slate-50: #fafafa;
+  --color-slate-100: #f5f5f5;
+  --color-slate-200: #e5e5e5;
+  --color-slate-300: #d4d4d4;
+  --color-slate-400: #a3a3a3;
+  --color-slate-500: #737373;
+  --color-slate-600: #525252;
+  --color-slate-700: #404040;
+  --color-slate-800: #262626;
+  --color-slate-900: #171717;
+  --color-slate-950: #0a0a0a;
+
+  /* Rayons homogènes pour les cartes, champs et fenêtres */
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.75rem;
+}
+
+:root {
+  --bg-page: #f7f7f8;
+  --bg-surface: #ffffff;
+  --bg-muted: #f5f5f5;
+  --bg-sidebar: #171717;
+  --border-subtle: #e5e5e5;
+  --text-primary: #0a0a0a;
+  --text-secondary: #525252;
+  --accent-primary: #0a0a0a;
+  --accent-warm: #f97316;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: #d4d4d4;
+  --scrollbar-thumb-hover: #737373;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-page: #000000;
+  --bg-surface: #0a0a0a;
+  --bg-muted: #171717;
+  --bg-sidebar: #000000;
+  --border-subtle: #262626;
+  --text-primary: #ffffff;
+  --text-secondary: #a3a3a3;
+  --accent-primary: #ffffff;
+  --accent-warm: #fb923c;
+  --scrollbar-track: #000000;
+  --scrollbar-thumb: #2e2e2e;
+  --scrollbar-thumb-hover: #737373;
+  color-scheme: dark;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    font-family: inherit;
+  }
+
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: var(--font-sans);
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg-page);
+    color: var(--text-primary);
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  aside.bg-\(--bg-sidebar\) :focus-visible {
+    outline-color: #ffffff;
+  }
+
+  ::selection {
+    background-color: #171717;
+    color: #ffffff;
+  }
+
+  .dark ::selection {
+    background-color: #ffffff;
+    color: #000000;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background-clip: content-box;
+    transition: background-color 0.15s ease;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* Hors @layer pour primer sur les classes de taille : sous 16px, iOS zoome à la saisie */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
